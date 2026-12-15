@@ -1,0 +1,47 @@
+name: Install
+
+# Installs every manifest of this bucket with Scoop on a fresh Windows runner,
+# starts nothing, and uninstalls it: the tests in ci.yml check the manifest's
+# shape, this checks that what it names downloads, matches its hash and
+# unpacks into a program Scoop can link.
+
+on:
+  push:
+    branches:
+      - 'master'
+  pull_request:
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+jobs:
+  install:
+    name: Install
+    runs-on: windows-latest
+    steps:
+      - name: Checkout
+        uses: actions/checkout@3d3c42e5aac5ba805825da76410c181273ba90b1 # v7.0.1
+      - name: Install Scoop
+        shell: pwsh
+        run: |
+          Invoke-RestMethod -Uri https://get.scoop.sh -OutFile install.ps1
+          .\install.ps1 -RunAsAdmin
+          "$env:USERPROFILE\scoop\shims" | Out-File -FilePath $env:GITHUB_PATH -Encoding utf8 -Append
+      - name: Install, check and uninstall each manifest
+        shell: pwsh
+        run: |
+          $ErrorActionPreference = 'Stop'
+          foreach ($manifest in Get-ChildItem bucket\*.json) {
+            $app = $manifest.BaseName
+            scoop install $manifest.FullName
+            if ($LASTEXITCODE) { throw "scoop install $app failed" }
+            $exe = Get-ChildItem "$env:USERPROFILE\scoop\apps\$app\current\*.exe" | Select-Object -First 1
+            if (-not $exe) { throw "$app installed no executable" }
+            foreach ($marker in 'manifest.json', 'install.json') {
+              if (-not (Test-Path "$env:USERPROFILE\scoop\apps\$app\current\$marker")) { throw "no $marker beside $app" }
+            }
+            Write-Host "$app installed: $($exe.Name), $($exe.VersionInfo.FileVersion)"
+            scoop uninstall $app
+            if ($LASTEXITCODE) { throw "scoop uninstall $app failed" }
+          }
