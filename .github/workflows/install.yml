@@ -38,10 +38,16 @@ jobs:
             if ($LASTEXITCODE) { throw "scoop install $app failed" }
             $exe = Get-ChildItem "$env:USERPROFILE\scoop\apps\$app\current\*.exe" | Select-Object -First 1
             if (-not $exe) { throw "$app installed no executable" }
-            Get-ChildItem -Force "$env:USERPROFILE\scoop\apps\$app" | Format-Table -AutoSize | Out-String | Write-Host
-            Get-ChildItem -Force -Recurse "$env:USERPROFILE\scoop\apps\$app\current" | Select-Object FullName, Length | Format-Table -AutoSize | Out-String -Width 200 | Write-Host
-            foreach ($marker in 'manifest.json', 'install.json') {
-              if (-not (Test-Path "$env:USERPROFILE\scoop\apps\$app\current\$marker")) { throw "no $marker beside $app" }
+            # SnmpLens's updater recognises a copy Scoop installed by the two files
+            # Scoop leaves beside it, and defers to `scoop update`: if Scoop
+            # renames them again (manifest.json became scoop-manifest.json), the
+            # updater must learn the new names, so this fails first.
+            $dir = "$env:USERPROFILE\scoop\apps\$app\current"
+            $pairs = @(@('scoop-manifest.json', 'scoop-install.json'), @('manifest.json', 'install.json'))
+            $found = $pairs | Where-Object { (Test-Path "$dir\$($_[0])") -and (Test-Path "$dir\$($_[1])") }
+            if (-not $found) {
+              Get-ChildItem -Force $dir | Out-String | Write-Host
+              throw "Scoop left neither pair of files SnmpLens's updater looks for beside $app"
             }
             Write-Host "$app installed: $($exe.Name), $($exe.VersionInfo.FileVersion)"
             scoop uninstall $app
